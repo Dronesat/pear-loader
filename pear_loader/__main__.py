@@ -1,8 +1,8 @@
 import os
 
-from dataset import Dataset
-from mongo_db import MongoDB
-from postgres_db import PostgresDB
+from pear_loader.dataset import Dataset
+from pear_loader.mongo_db import MongoDB
+from pear_loader.postgres_db import PostgresDB
 
 class Menu:
     def __init__(self, databases):

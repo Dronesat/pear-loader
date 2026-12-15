@@ -3,8 +3,7 @@ import json
 import os
 import subprocess
 
-from database import Database
-
+from pear_loader.database import Database
 
 class MongoDB(Database):
     name = "MongoDB"
@@ -62,6 +61,7 @@ class MongoDB(Database):
     
     # ------------------------------------------------------------------------- actions
     def load(self):
+        self.choose_csv()
         ds = self.ds
         self._admin_login()
         self.ensure(f"user {ds.user}", self._user_exists(), self._create_user)
@@ -80,7 +80,8 @@ class MongoDB(Database):
         ]
         with open(ds.csv_file, newline="") as f:
             next(f)
-            subprocess.run(import_cmd, stdin=f, check=True)
+            with self.timer("CSV copy"):
+                subprocess.run(import_cmd, stdin=f, check=True)
         print("Done")
     
     def delete(self):

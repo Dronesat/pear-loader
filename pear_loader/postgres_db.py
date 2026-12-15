@@ -1,6 +1,6 @@
 import subprocess
 
-from database import Database
+from pear_loader.database import Database
 
 class PostgresDB(Database):
     name = "PostgreSQL"
@@ -15,8 +15,20 @@ class PostgresDB(Database):
     
     def _exists(self, sql):
         return self._run_as_postgres(sql) == "1"
+    
+    def _query(self, sql):
+        """Run one SQL command on the dataset's database and return its output"""
+        result = subprocess.run(
+            ["psql", "-d", self.ds.database, "-tAc", sql],  # -tAc: print just value
+            capture_output=True, text=True, check=True,
+        )
+        return result.stdout.strip()
+
+    def _table_exists(self):
+        return self._query(f"SELECT 1 FROM pg_tables WHERE tablename = '{self.ds.table}'") == "1"
 
     def load(self):
+        self.choose_csv()
         ds = self.ds
         self.ensure(f"user {ds.user}",
                     self._exists(f"SELECT 1 FROM pg_roles WHERE rolname = '{ds.user}'"),
@@ -31,35 +43,29 @@ class PostgresDB(Database):
         create_sql = f'CREATE TABLE IF NOT EXISTS "{ds.table}" ({column_defs})'
         copy_cmd = f"\\copy \"{ds.table}\" FROM '{ds.csv_file}' WITH (FORMAT csv, HEADER true)"
 
-        subprocess.run(["psql", "-d", ds.database, "-c", create_sql, "-c", copy_cmd], check=True)
+        subprocess.run(["psql", "-d", ds.database, "-c", create_sql], check=True)
+
+        with self.timer("CSV copy"):
+            subprocess.run(["psql", "-d", ds.database, "-c", copy_cmd], check=True)
+
         print("Done")
     
     def delete(self):
         ds = self.ds
-        result = subprocess.run(
-            ["psql", "-d", ds.database, "-tAc",
-             f"SELECT 1 FROM pg_tables WHERE tablename = '{ds.table}'"],
-             capture_output=True, text=True, check=True,
-        )
-        if result.stdout.strip() != "1":
+        if not self._table_exists():
             print(f"Table {ds.table} does not exist")
             return
-        subprocess.run(
-            ["psql", "-d", ds.database, "-c",
-             f'DROP TABLE IF EXISTS "{ds.table}"'], check=True)
+        self._query(f'DROP TABLE "{ds.table}"')
         print(f"Table {ds.table} deleted")
 
     def size(self):
         ds = self.ds
-        db_sql = f"SELECT pg_size_pretty(pg_database_size('{ds.database}'))"
-        table_sql = f"SELECT pg_size_pretty(pg_total_relation_size('\"{ds.table}\"'))"
-        db_size = subprocess.run(
-            ["psql", "-d", ds.database, "-tAc", db_sql],
-            capture_output=True, text=True, check=True
-            ).stdout.strip()
-        table_size = subprocess.run(
-            ["psql", "-d", ds.database, "-tAc", table_sql],
-            capture_output=True, text=True, check=True
-            ).stdout.strip()
-        print(f"Database {ds.database}: {db_size}")
-        print(f"Table {ds.table}: {table_size}")
+        print(f"Database {ds.database}: "
+              f"{self._query(f"SELECT pg_size_pretty(pg_database_size('{ds.database}'))")}")
+        
+        if not self._table_exists():
+            print(f"Table {ds.table} does not exist")
+            return
+        
+        print(f"Table {ds.table}: "
+              f"{self._query(f"SELECT pg_size_pretty(pg_total_relation_size('\"{ds.table}\"'))")}")
