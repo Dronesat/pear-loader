@@ -2,8 +2,8 @@
 
 | Script | What it does | Input | Output |
 |---|---|---|---|
-| `generate_synthetic.py` | Makes the dataset bigger | `egi-accounting.csv` | `egi-accounting-x5-daily.csv` |
-| `preview_synthetic.py` | Shows the result as charts | A generated CSV | `egi-accounting-x5-daily.html` |
+| `generate.py` | Makes the dataset bigger | `egi-accounting.csv` | `egi-accounting-x5-daily.csv` |
+| `preview.py` | Shows the result as charts | A generated CSV | `egi-accounting-x5-daily.html` |
 
 Both need only Python 3, with nothing to install. Run them from the `pear-loader/` folder.
 
@@ -12,7 +12,7 @@ Both need only Python 3, with nothing to install. Run them from the `pear-loader
 Extends the real data into the future until it has x5, x10, x100, ... as many rows.
 
 ```bash
-python3 generate_synthetic.py
+python3 -m synthetic.generate
 ```
 
 It asks how many times to grow the data, and whether the new rows should be
@@ -53,7 +53,7 @@ script might pick +5%, giving 1,050 jobs, and share them over the 30 days. Those
 Turns a generated CSV into a web page, to check it without opening a huge file.
 
 ```bash
-python3 preview_synthetic.py
+python3 -m synthetic.preview
 ```
 
 It asks which generated file to use, reads it once and only keeps running
@@ -71,4 +71,4 @@ hours or VMs. The list has all sites combined, plus the 30 with the most CPU tim
 | Table | The numbers behind the second chart | Small differences from the real year |
 
 The page is a visual check and uses rounded numbers. For exact checks, use the
-totals printed by `generate_synthetic.py`.
+totals printed by `generate.py`.

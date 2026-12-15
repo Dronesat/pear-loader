@@ -203,9 +203,12 @@ def ask_granularity(generator, factor):
         choice = input(f"Please enter one of {', '.join(options)}: ").strip()
     return options[choice]
 
-
-if __name__ == "__main__":
+def main():
+    """Ask how much to grow the data, then write the new CSV"""
     print("Reading the real data ...")
     generator = Generator(Dataset().csv_file)
     factor = ask_factor()
     generator.generate(factor, ask_granularity(generator, factor))
+
+if __name__ == "__main__":
+    main()

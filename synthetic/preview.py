@@ -257,12 +257,12 @@ draw();
 </script></body></html>
 """
 
-
-if __name__ == "__main__":
+def main():
+    """Ask which generated CSV to view, then writes its chart page"""
     real = Path(Dataset().csv_file)
     files = sorted(f for f in real.parent.glob(f"{real.stem}-x*.csv") if ".partial" not in f.name)
     if not files:
-        raise SystemExit("No generated files found. Run python3 -m synthetic.generate first")
+        raise SystemExit("No generated files found. Choose 'Generate synthetic data' in the menu first")
     for i, file in enumerate(files, start=1):
         print(f"{i}. {file.name}")
     options = {str(i): file for i, file in enumerate(files, start=1)}
@@ -273,3 +273,6 @@ if __name__ == "__main__":
     page = csv_file.with_suffix(".html")
     page.write_text(build_page(csv_file, last_time(real)), encoding="utf-8")
     print(f"Created {page}. Open it in a browser")
+
+if __name__ == "__main__":
+    main()

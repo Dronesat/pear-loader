@@ -3,6 +3,17 @@ Run everything from `pear-loader/` with `python3 -m`:
 - `python3 -m synthetic.generate`
 - `python3 -m synthetic.preview`
 
+Install `uv`: curl -LsSf https://astral.sh/uv/install.sh | sh
+Manage packages:
+- `uv add <name>`
+- `uv remove <name>`
+- `uv tree`
+Run everything from `pear-loader/` with `python3 -m`:
+- `uv run -m pear_loader`
+- `uv run -m synthetic.generate`
+- `uv run -m synthetic.preview`
+
+```bash
 pear-loader/
 ├── README.md
 ├── CLAUDE.md
@@ -26,3 +37,4 @@ pear-loader/
 │   ├── egi-accounting-x5-daily.csv
 │   └── egi-accounting-x5-daily.html
 └── logs/
+```
