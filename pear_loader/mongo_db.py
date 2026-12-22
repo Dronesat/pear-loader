@@ -76,6 +76,11 @@ class MongoDB(Database):
             next(f)
             with self.timer("CSV copy"):
                 subprocess.run(import_cmd, stdin=f, check=True)
+
+        # Unique index: One entry per row; a repeated 7-value combination is refused
+        key = ["time", "site", "vo", "ce", "benchmark", "infra", "federation"]
+        print("Creating unique index")
+        self.db[ds.table].create_index([(c, 1) for c in key], unique=True)
         print("Done")
     
     def delete(self):
@@ -99,3 +104,19 @@ class MongoDB(Database):
         print(f"Data size:      {stats.get('dataSize', 0) / MB:.2f} MB")
         print(f"Storage size:   {stats.get('storageSize', 0) / MB:.2f} MB")
         print(f"Index size:     {stats.get('indexSize', 0) / MB:.2f} MB")
+
+    def update(self):
+        """Update every record N times (default 1) and time it"""
+        self._admin_login()
+        answer = input("Updates per record [1]: ").strip() or "1"
+        while not (answer.isdigit() and int(answer) > 0):
+            answer = input("Please enter a whole number above 0: ").strip() or "1"
+        rounds = int(answer)
+
+        coll = self.db[self.ds.table]
+        with self.timer(f"update x{rounds}"):
+            for r in range(1, rounds + 1):
+                # New value each round so MongoDB really writes; job_count is never negative in the data
+                result = coll.update_many({}, {"$set": {"job_count": str(-r)}})
+                print(f"Round: {r}: {result.modified_count:,} records updated")
+        print("Done")

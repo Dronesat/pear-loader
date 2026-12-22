@@ -69,3 +69,6 @@ class PostgresDB(Database):
         
         print(f"Table {ds.table}: "
               f"{self._query(f"SELECT pg_size_pretty(pg_total_relation_size('\"{ds.table}\"'))")}")
+
+    def update(self):
+        print("Done")

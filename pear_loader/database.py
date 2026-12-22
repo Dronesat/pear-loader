@@ -27,6 +27,10 @@ class Database(ABC):
     def size(self):
         """Print the database size"""
 
+    @abstractmethod
+    def update(self):
+        """Update record in the table"""
+
     @staticmethod
     def ensure(label, exists, create):
         """Run create() if the thing doesn't exist yet, printing what happened"""
@@ -78,9 +82,9 @@ class Database(ABC):
             yield
         except BaseException as e:
             # Record failed or interrupted loads too, then let the error carry on
-            self.log.error("%s, file size: %.2fMB, time: %.2fs, failed: %s",
-                           ds.csv_file, size_mb, time.perf_counter() - start, type(e).__name__)
+            self.log.error("%s, %s, file size: %.2fMB, time: %.2fs, failed: %s",
+                           label, ds.csv_file, size_mb, time.perf_counter() - start, type(e).__name__)
             raise
         elapsed = time.perf_counter() - start
         print(f"{self.name} {label} took {elapsed:.2f} s")
-        self.log.info("%s, file size: %.2fMB, time: %.2fs", ds.csv_file, size_mb, elapsed)
+        self.log.info("%s, %s, file size: %.2fMB, time: %.2fs", label, ds.csv_file, size_mb, elapsed)
