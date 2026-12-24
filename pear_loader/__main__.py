@@ -51,7 +51,7 @@ class Menu:
         
     def _db_menu(self, db):
         """Sub-menu for one database"""
-        actions = {"1": db.load, "2": db.delete, "3": db.size, "4": db.update}
+        actions = {"1": db.load, "2": db.delete, "3": db.size, "4": db.update, "5": db.queries}
         while True:
             os.system("clear")
             print(f"=== {db.name} ===")
@@ -59,7 +59,8 @@ class Menu:
             print("2. Delete table")
             print("3. Database size")
             print("4. Update records")
-            print("0. Back")
+            print("5. Representative queries")
+            print("0. BACK")
             choice = self.ask_choice([*actions, "0"])
 
             if choice == "0":

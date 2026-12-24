@@ -8,6 +8,16 @@ from pathlib import Path
 # Next to the code, so logs land in the same place whichever folder you run from
 LOG_DIR = Path(__file__).resolve().parent.parent / "logs"
 
+# Shown before the queries run
+QUESTIONS = [
+    ("How many CPU hours did VO ATLAS use each month in 2023?", "Filter + group by month"),
+    ("Which 10 VOs used the most CPU in total?", "Group + sort + limit (top-N)"),
+    ("Total jobs per country in 2025?", "Filter by time range + group"),
+    ("Show the records for site MWT2, VO ATLAS, month 2023-09", "Point lookup (uses the unique index)"),
+    ("How has CERN-PROD's usage changed over the years?", "Filter one site + sort by time"),
+    ("Grid vs Cloud usage per year?", "Group by two columns"),
+]
+
 class Database(ABC):
     """Common interface for every database the menu can work with"""
     name = "Database"
@@ -30,6 +40,19 @@ class Database(ABC):
     @abstractmethod
     def update(self):
         """Update record in the table"""
+
+    @abstractmethod
+    def queries(self):
+        """Representative queries"""
+    
+    @staticmethod
+    def show_questions():
+        """Print w the representative queries ask, then wait so it can be read"""
+        print("Representative queries:\n")
+        for i, (question, kind) in enumerate(QUESTIONS, start=1):
+            print(f"{i}. {question}\n   {kind}")
+        # The result scroll the list off screen, so give the user a moment to read it first
+        input("\nPress Enter to run them...")
 
     @staticmethod
     def ensure(label, exists, create):
