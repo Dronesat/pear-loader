@@ -1,8 +1,9 @@
 # pear-loader
 
 Interactive CLI that loads a CSV dataset (EGI accounting, ~1.3M rows) into
-PostgreSQL and MongoDB, and can delete the table or show database size. Also
-includes a synthetic data generator to make bigger CSVs for load testing, and a
+PostgreSQL and MongoDB, and can delete the table, show database size, time bulk
+updates and run a set of representative queries. Also includes a synthetic data
+generator to make bigger CSVs for load testing (reachable from the menu), and a
 standalone OpenSearch loader.
 
 ## How I want you to work
@@ -20,18 +21,22 @@ standalone OpenSearch loader.
 
 ## Running
 
-Run everything from the repo root (`pear-loader/`) as modules:
+Dependencies are managed with `uv` (`pyproject.toml`, `uv.lock`). Run
+everything from the repo root (`pear-loader/`) as modules:
 
 ```bash
-python3 -m pear_loader                      # main menu
-python3 -m synthetic.generate               # make a bigger CSV
-python3 -m synthetic.preview                # chart page for a generated CSV
-python3 -m pear_loader.opensearch_db [rows] # load into OpenSearch (optional row limit)
+uv run -m pear_loader                      # main menu (also runs generate/preview)
+uv run -m synthetic.generate               # make a bigger CSV
+uv run -m synthetic.preview                # chart page for a generated CSV
+uv run -m pear_loader.opensearch_db [rows] # load into OpenSearch (optional row limit)
 ```
 
 Paths in `Dataset` and `opensearch_db.py` are relative (`data/...`), so run from
-the repo root. Python 3, standard library only. Requires `psql`, `mongosh`,
-`mongoimport` on PATH.
+the repo root (`logs/` and `queries/` are found relative to the code). Python
+>= 3.12 (`.python-version` pins 3.14; nested same-quote f-strings in
+`postgres_db.py` need 3.12+). The only third-party package is `pymongo`; add
+others with `uv add <name>`. Requires `psql` and `mongoimport` on PATH
+(`mongosh` only for running `queries/queries.js` by hand).
 
 ## Layout
 
@@ -39,28 +44,38 @@ the repo root. Python 3, standard library only. Requires `psql`, `mongosh`,
 pear-loader/
 ├── pear_loader/        the loader package
 ├── synthetic/          synthetic data generator and preview
+├── queries/            representative queries: queries.sql (run by the menu),
+│                       queries.js (mongosh copy, run by hand)
 ├── data/               CSV files and preview pages (git-ignored)
 └── logs/               per-database load timings (git-ignored)
 ```
 
 ## Architecture
 
-- `pear_loader/__main__.py`: `Menu`: main menu picks a database, sub-menu runs
-  `load` / `delete` / `size`. Databases are registered in the list at the
-  bottom. All databases are constructed before the menu shows (so MongoDB asks
-  for its password at start-up).
+- `pear_loader/__main__.py`: `Menu(databases, tools)`: the main menu numbers the
+  databases first, then the tools (`(label, function)` pairs: "Generate
+  synthetic data" → `generate.main`, "View synthetic data" → `preview.main`).
+  A database's sub-menu runs `load` / `delete` / `size` / `update` / `queries`.
+  Both lists are at the bottom. `_run_tool` catches `SystemExit` so a tool can
+  bail out back to the menu; `_db_menu` does not, so a `SystemExit` there (e.g.
+  failed MongoDB login, no CSVs) quits the program.
 - `pear_loader/dataset.py`: frozen `Dataset` dataclass: `csv_file`
   (`data/egi-accounting.csv`), `table`, `database`, `user` (defaults to the
   Linux username). `columns()` reads the CSV header, `file_size_mb()`.
 - `pear_loader/database.py`: abstract `Database` base class (`load`, `delete`,
-  `size`) plus shared helpers:
+  `size`, `update`, `queries`) plus shared helpers:
+  - `QUESTIONS`: the six representative queries in plain English, each with the
+    query pattern it exercises; `show_questions()` prints them and waits for
+    Enter. Keep it in step with `queries/queries.sql`, `queries/queries.js` and
+    `QUERIES` in `mongo_db.py` (same numbering and titles).
   - `ensure(label, exists, create)` for "create if missing" steps.
   - `choose_csv()` lists `data/*.csv` (smallest first, skipping `.partial.csv`)
     and swaps the choice into a copy of the frozen `Dataset` via `replace()`.
   - `timer(label)` context manager: prints the elapsed time and appends one line
     (file, size, time, or the failure) to the log.
   - `log` property: logger writing to `logs/<name>.log` (e.g. `postgresql.log`,
-    `mongodb.log`), set up once per database.
+    `mongodb.log`), set up once per database. `LOG_DIR` is next to the code, not
+    the working directory.
 - `pear_loader/postgres_db.py`: `PostgresDB`.
 - `pear_loader/mongo_db.py`: `MongoDB`.
 - `pear_loader/opensearch_db.py`: standalone script, **not** a `Database`
@@ -68,9 +83,22 @@ pear-loader/
 - `synthetic/generate.py`, `synthetic/preview.py`: see Synthetic data.
 
 To add a database: subclass `Database` and set `name` (it also names the log
-file), implement the three methods, and add it to the list passed to
-`Menu(...)`. In `load()`, start with `self.choose_csv()` and wrap the copy step
-in `with self.timer("CSV copy"):`.
+file), implement the five methods, and add it to the list passed to
+`Menu(...)`. In `load()`, start with `self.choose_csv()`, wrap the copy step
+in `with self.timer("CSV copy"):`, then create the unique index (see below).
+`update()` asks "Updates per record [1]" and times all rounds with
+`self.timer(f"update x{rounds}")`; `queries()` runs the six queries inside
+`self.timer("queries")`.
+
+Shared behaviour across databases (keep them matching so timings compare):
+
+- Unique index on `time, site, vo, ce, benchmark, infra, federation`, created
+  after the copy. Loading the same rows again is refused as duplicates.
+- `update` sets `job_count` to `-r` (as a string) on every row in round `r`: a
+  new value each round so the database really writes, and negative so it can't
+  clash with real data. Afterwards `job_count` no longer holds real values.
+- `time` is text holding 19-digit nanoseconds, so string comparison works for
+  time ranges in queries.
 
 ## PostgreSQL notes
 
@@ -81,22 +109,42 @@ in `with self.timer("CSV copy"):`.
   for table operations; use `_query` instead.
 - Every column is `TEXT`. Table and column names are double-quoted, so they are
   case-sensitive; always quote `"{ds.table}"` in SQL.
-- Data is loaded with psql's client-side `\copy`.
+- Data is loaded with psql's client-side `\copy`; empty cells become `NULL`.
+- The unique index is `"<table>_key"` with `NULLS NOT DISTINCT` (PostgreSQL 15+)
+  so rows that differ only by empty cells still count as duplicates.
+- `update` parses the row count from psql's `UPDATE <n>` status line.
+- `queries` runs `queries/queries.sql` with `psql -f`, passing the table as
+  `-v table=...` (used as `:"table"`, which psql quotes) and `ON_ERROR_STOP=1`
+  (without it psql keeps going after a failed query and exits 0, so
+  `check=True` never notices). `\timing on` in the file prints each query's
+  time. It calls `show_questions()` first.
 
 ## MongoDB notes
 
-- The constructor prompts for the user's password; it is passed to `mongosh` and
-  `mongoimport` as `-u/-p` (`self.auth`), so it is currently visible in the
-  process list.
-- Each action prompts for admin credentials, which are passed through env vars
-  (`MONGO_ADMIN_USER`, `MONGO_ADMIN_PWD`) so they never appear in the process
-  list. A new user's password goes through `MONGO_PWD`.
-- `_run` executes JavaScript with `mongosh --eval` and returns the **last line**
-  of output; return a single line (e.g. `JSON.stringify(...)`) when you need data.
-- Every field is imported as a string via `mongoimport --columnsHaveTypes`; the
-  header row is skipped in Python and the file is sent on stdin.
+- Uses `pymongo` for everything except the CSV load. Nothing is asked at
+  start-up: the first action calls `_admin_login()`, which prompts for admin
+  username/password, connects with `authSource="admin"` (default host,
+  localhost) and pings, since pymongo connects lazily. The client and
+  `self.db` are kept for the rest of the session; a failed login raises
+  `SystemExit`.
+- `load` creates the user (role `root`) if missing, asking for its password via
+  `getpass`; otherwise it asks for the existing user's password. That password
+  is kept in `self.password` and passed to `mongoimport` as `-u/-p`, so it is
+  currently visible in the process list (breaks the "secrets never on the
+  command line" convention).
+- The CSV goes in with `mongoimport` (much faster than inserting from Python).
+  Every field is imported as a string via `--columnsHaveTypes`; the header row
+  is skipped in Python and the file is sent on stdin, opened unbuffered so
+  mongoimport starts right after the header.
 - A database only exists once it has a collection, so `delete` drops the
   collection and the empty database goes with it.
+- `QUERIES` in `mongo_db.py` holds the six aggregation pipelines, built from
+  shared pieces (`DATE`: nanoseconds → date, `CPU`, `JOBS`, `ROUND`). `JOBS`
+  counts empty `job_count` (cloud rows) as 0, matching Postgres where `SUM`
+  skips `NULL`. `queries` times each pipeline (around `list(...)`, not the
+  printing). Unlike Postgres it does not call `show_questions()`.
+- `queries/queries.js` is a mongosh copy of the same pipelines for running by
+  hand; it hard-codes `db.egi_table`.
 
 ## OpenSearch notes
 
@@ -126,6 +174,8 @@ See `synthetic/README.md` for the details.
 - Timestamps are nanoseconds; choices past `MAX_YEAR` (2261) are refused.
 - `preview.py`: reads a generated CSV once, keeping running totals, and writes
   a `.html` chart page next to it.
+- Both expose `main()`, which the menu calls as a tool. Raise `SystemExit` with
+  a message to bail out: the menu prints it and returns instead of quitting.
 
 ## Conventions
 
@@ -135,4 +185,7 @@ See `synthetic/README.md` for the details.
 - User-facing status via plain `print` ("Creating ...", "... already exists", "Done").
 - Defaults: table `egi_table`, database `egi-accounting`, CSV
   `data/egi-accounting.csv`.
-- Time the load step with `Database.timer` so results land in `logs/`.
+- Time the load, update and query steps with `Database.timer` so results land
+  in `logs/`.
+- Use the `Database` base class's helpers (`ensure`, `choose_csv`, `timer`,
+  `show_questions`) rather than re-implementing them per database.
